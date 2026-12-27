@@ -90,17 +90,17 @@ class LocalDiscovery(QObject):
             self._listener.join(timeout=1)
             self._listener = None
 
-    def announce(self) -> None:
-        """Envía una presencia mínima por broadcast; no comparte archivos."""
-        self._broadcast("announce")
+    def announce(self, target: tuple[str, int] | None = None) -> None:
+        """Envía una presencia mínima; por defecto, por broadcast."""
+        self._send_message("announce", target or ("255.255.255.255", DISCOVERY_PORT))
 
     def refresh(self) -> None:
         """Solicita respuestas inmediatas a los pares de la subred."""
         self._remove_stale_devices()
         self.status_changed.emit("Actualizando dispositivos locales")
-        self._broadcast("probe")
+        self._send_message("probe", ("255.255.255.255", DISCOVERY_PORT))
 
-    def _broadcast(self, message_type: str) -> None:
+    def _send_message(self, message_type: str, target: tuple[str, int]) -> None:
         if not self._socket:
             return
         payload = json.dumps(
@@ -108,7 +108,7 @@ class LocalDiscovery(QObject):
             separators=(",", ":"),
         ).encode("utf-8")
         try:
-            self._socket.sendto(payload, ("255.255.255.255", DISCOVERY_PORT))
+            self._socket.sendto(payload, target)
         except OSError:
             # Las redes administradas pueden bloquear broadcast; la interfaz sigue operativa.
             self.status_changed.emit("La red actual bloquea anuncios locales")
@@ -135,9 +135,9 @@ class LocalDiscovery(QObject):
                 continue
             except OSError:
                 return
-            self._handle_packet(packet, sender[0])
+            self._handle_packet(packet, sender)
 
-    def _handle_packet(self, packet: bytes, address: str) -> None:
+    def _handle_packet(self, packet: bytes, sender: tuple[str, int]) -> None:
         try:
             payload = json.loads(packet.decode("utf-8"))
             device_id = payload["id"]
@@ -157,14 +157,16 @@ class LocalDiscovery(QObject):
             return
 
         clean_name = " ".join(name.split())[:64] or "Dispositivo sin nombre"
-        device = LocalDevice(device_id=device_id[:64], name=clean_name, address=address, last_seen=time.monotonic())
+        device = LocalDevice(device_id=device_id[:64], name=clean_name, address=sender[0], last_seen=time.monotonic())
         with self._devices_lock:
             previous = self._devices.get(device.device_id)
             self._devices[device.device_id] = device
         if previous is None or (previous.name, previous.address) != (device.name, device.address):
             self.devices_changed.emit(self.devices())
         if message_type == "probe":
-            self.announce()
+            # Una respuesta unicast evita depender de que el broadcast de vuelta
+            # atraviese el firewall o el punto de acceso del receptor.
+            self.announce(sender)
 
     def _remove_stale_devices(self) -> None:
         threshold = time.monotonic() - DEVICE_TTL_SECONDS
