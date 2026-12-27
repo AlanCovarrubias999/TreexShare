@@ -92,10 +92,19 @@ class LocalDiscovery(QObject):
 
     def announce(self) -> None:
         """Envía una presencia mínima por broadcast; no comparte archivos."""
+        self._broadcast("announce")
+
+    def refresh(self) -> None:
+        """Solicita respuestas inmediatas a los pares de la subred."""
+        self._remove_stale_devices()
+        self.status_changed.emit("Actualizando dispositivos locales")
+        self._broadcast("probe")
+
+    def _broadcast(self, message_type: str) -> None:
         if not self._socket:
             return
         payload = json.dumps(
-            {"protocol": PROTOCOL, "id": self.device_id, "name": self.local_name},
+            {"protocol": PROTOCOL, "type": message_type, "id": self.device_id, "name": self.local_name},
             separators=(",", ":"),
         ).encode("utf-8")
         try:
@@ -133,6 +142,7 @@ class LocalDiscovery(QObject):
             payload = json.loads(packet.decode("utf-8"))
             device_id = payload["id"]
             name = payload["name"]
+            message_type = payload.get("type", "announce")
         except (UnicodeDecodeError, json.JSONDecodeError, KeyError, TypeError):
             return
 
@@ -140,6 +150,7 @@ class LocalDiscovery(QObject):
             payload.get("protocol") != PROTOCOL
             or not isinstance(device_id, str)
             or not isinstance(name, str)
+            or message_type not in {"announce", "probe"}
             or device_id == self.device_id
             or not device_id
         ):
@@ -152,6 +163,8 @@ class LocalDiscovery(QObject):
             self._devices[device.device_id] = device
         if previous is None or (previous.name, previous.address) != (device.name, device.address):
             self.devices_changed.emit(self.devices())
+        if message_type == "probe":
+            self.announce()
 
     def _remove_stale_devices(self) -> None:
         threshold = time.monotonic() - DEVICE_TTL_SECONDS

@@ -189,12 +189,17 @@ class EzShareWindow(QMainWindow):
         layout.addLayout(self.create_devices_area())
         controls = QHBoxLayout()
         controls.addStretch()
-        scan = QPushButton("Ver dispositivos")
-        scan.setObjectName("primaryButton")
-        scan.setCursor(Qt.CursorShape.PointingHandCursor)
-        scan.setToolTip("Muestra los equipos EzShare detectados en esta red.")
-        scan.clicked.connect(self.open_devices_window)
-        controls.addWidget(scan)
+        refresh = QPushButton("↻  Refrescar")
+        refresh.setObjectName("primaryButton")
+        refresh.setCursor(Qt.CursorShape.PointingHandCursor)
+        refresh.setToolTip("Solicita una actualización de los equipos de tu red local.")
+        refresh.clicked.connect(self.refresh_devices)
+        devices = QPushButton("Ver dispositivos")
+        devices.setObjectName("outlineButton")
+        devices.setCursor(Qt.CursorShape.PointingHandCursor)
+        devices.clicked.connect(self.open_devices_window)
+        controls.addWidget(refresh)
+        controls.addWidget(devices)
         layout.addLayout(controls)
         return card
 
@@ -241,6 +246,9 @@ class EzShareWindow(QMainWindow):
 
     def update_discovery_status(self, message):
         self.network_status_label.setText(message)
+
+    def refresh_devices(self):
+        self.discovery.refresh()
 
     def update_devices(self, devices: list[LocalDevice]):
         while self.devices_layout.count():
@@ -523,6 +531,8 @@ def apply_theme(app):
         QLabel#deviceAddress { color: #6c899d; font-size: 11px; }
         QPushButton#primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #48d7f4, stop: 0.45 #19b6e2, stop: 1 #078ac5); border: 1px solid #057fb6; border-radius: 11px; color: white; font-weight: 700; padding: 11px 18px; }
         QPushButton#primaryButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #6ae7fa, stop: 1 #0e9ed5); }
+        QPushButton#outlineButton { background: rgba(255, 255, 255, 0.72); border: 1px solid #9dd9ed; border-radius: 11px; color: #16749d; font-weight: 700; padding: 11px 16px; }
+        QPushButton#outlineButton:hover { background: #e5f8ff; border-color: #66c8e6; }
         QFrame#transfersCard { background: rgba(255, 255, 255, 0.76); border: 1px solid #cbe9f5; border-radius: 16px; }
         QLabel#transferIcon { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #ddfff1, stop: 1 #a7f0ce); border: 1px solid #b4ecd5; border-radius: 13px; color: #15945a; font-size: 25px; font-weight: 700; }
         QLabel#transferTitle { color: #18597f; font-size: 14px; font-weight: 700; }
