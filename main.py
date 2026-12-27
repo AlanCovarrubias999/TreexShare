@@ -16,6 +16,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ezshare.network.discovery import LocalDevice, LocalDiscovery
+
 
 class EzShareWindow(QMainWindow):
     """Interfaz inicial de EzShare. La lógica de red se añadirá después."""
@@ -26,6 +28,10 @@ class EzShareWindow(QMainWindow):
         self.setMinimumSize(980, 650)
         self.resize(1120, 720)
         self.build_ui()
+        self.discovery = LocalDiscovery(self)
+        self.discovery.devices_changed.connect(self.update_devices)
+        self.discovery.status_changed.connect(self.update_discovery_status)
+        self.discovery.start()
 
     def build_ui(self):
         root = QWidget()
@@ -180,6 +186,25 @@ class EzShareWindow(QMainWindow):
         top.addWidget(self.status_pill())
         layout.addLayout(top)
 
+        layout.addLayout(self.create_devices_area())
+        controls = QHBoxLayout()
+        controls.addStretch()
+        scan = QPushButton("Ver dispositivos")
+        scan.setObjectName("primaryButton")
+        scan.setCursor(Qt.CursorShape.PointingHandCursor)
+        scan.setToolTip("Muestra los equipos EzShare detectados en esta red.")
+        scan.clicked.connect(self.open_devices_window)
+        controls.addWidget(scan)
+        layout.addLayout(controls)
+        return card
+
+    def create_devices_area(self):
+        self.devices_layout = QVBoxLayout()
+        self.devices_layout.setContentsMargins(0, 0, 0, 0)
+        self.devices_layout.addWidget(self.create_devices_empty_state())
+        return self.devices_layout
+
+    def create_devices_empty_state(self):
         empty = QFrame()
         empty.setObjectName("emptyState")
         empty_layout = QVBoxLayout(empty)
@@ -188,27 +213,17 @@ class EzShareWindow(QMainWindow):
         network_icon = QLabel("⌁")
         network_icon.setObjectName("networkIcon")
         network_icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_title = QLabel("Aún no buscamos dispositivos")
+        empty_title = QLabel("No encontramos otros dispositivos EzShare")
         empty_title.setObjectName("emptyTitle")
         empty_title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        empty_text = QLabel("Cuando esté lista la conexión local, los equipos disponibles aparecerán aquí.")
+        empty_text = QLabel("Abre EzShare en otro equipo de la misma red para que aparezca aquí.")
         empty_text.setObjectName("emptyText")
         empty_text.setWordWrap(True)
         empty_text.setAlignment(Qt.AlignmentFlag.AlignCenter)
         empty_layout.addWidget(network_icon)
         empty_layout.addWidget(empty_title)
         empty_layout.addWidget(empty_text)
-        layout.addWidget(empty)
-        controls = QHBoxLayout()
-        controls.addStretch()
-        scan = QPushButton("Ver dispositivos")
-        scan.setObjectName("primaryButton")
-        scan.setCursor(Qt.CursorShape.PointingHandCursor)
-        scan.setToolTip("Abre una maqueta de los dispositivos de tu red.")
-        scan.clicked.connect(self.open_devices_window)
-        controls.addWidget(scan)
-        layout.addLayout(controls)
-        return card
+        return empty
 
     def status_pill(self):
         status = QFrame()
@@ -218,11 +233,55 @@ class EzShareWindow(QMainWindow):
         layout.setSpacing(6)
         dot = QLabel("●")
         dot.setObjectName("statusDot")
-        text = QLabel("Listo para conectar")
-        text.setObjectName("statusText")
+        self.network_status_label = QLabel("Buscando en tu red local")
+        self.network_status_label.setObjectName("statusText")
         layout.addWidget(dot)
-        layout.addWidget(text)
+        layout.addWidget(self.network_status_label)
         return status
+
+    def update_discovery_status(self, message):
+        self.network_status_label.setText(message)
+
+    def update_devices(self, devices: list[LocalDevice]):
+        while self.devices_layout.count():
+            item = self.devices_layout.takeAt(0)
+            if item.widget():
+                item.widget().deleteLater()
+
+        if not devices:
+            self.devices_layout.addWidget(self.create_devices_empty_state())
+            return
+
+        self.network_status_label.setText(f"{len(devices)} dispositivo(s) disponible(s)")
+        for device in devices:
+            self.devices_layout.addWidget(self.create_device_card(device))
+
+    def create_device_card(self, device: LocalDevice):
+        card = QFrame()
+        card.setObjectName("deviceCard")
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(16, 13, 16, 13)
+        layout.setSpacing(12)
+        avatar = QLabel(device.name[:1].upper())
+        avatar.setObjectName("deviceAvatar")
+        avatar.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        avatar.setFixedSize(38, 38)
+        copy = QVBoxLayout()
+        copy.setSpacing(2)
+        name = QLabel(device.name)
+        name.setObjectName("deviceCardName")
+        address = QLabel(f"Red local  •  {device.address}")
+        address.setObjectName("deviceAddress")
+        copy.addWidget(name)
+        copy.addWidget(address)
+        action = QPushButton("Enviar próximamente")
+        action.setObjectName("secondaryButton")
+        action.setEnabled(False)
+        layout.addWidget(avatar)
+        layout.addLayout(copy)
+        layout.addStretch()
+        layout.addWidget(action)
+        return card
 
     def create_transfers_card(self):
         card = QFrame()
@@ -380,24 +439,30 @@ class EzShareWindow(QMainWindow):
         description.setWordWrap(True)
         layout.addWidget(title)
         layout.addWidget(description)
-        placeholder = QFrame()
-        placeholder.setObjectName("dialogEmpty")
-        placeholder_layout = QVBoxLayout(placeholder)
-        placeholder_layout.setContentsMargins(20, 38, 20, 38)
-        icon = QLabel("⌁")
-        icon.setObjectName("networkIcon")
-        icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        message = QLabel("La búsqueda de dispositivos aún no está activa")
-        message.setObjectName("emptyTitle")
-        message.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        detail = QLabel("Esta ventana ya está lista para recibir la lista de equipos cuando programemos la red local.")
-        detail.setObjectName("emptyText")
-        detail.setWordWrap(True)
-        detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        placeholder_layout.addWidget(icon)
-        placeholder_layout.addWidget(message)
-        placeholder_layout.addWidget(detail)
-        layout.addWidget(placeholder, 1)
+        devices = self.discovery.devices()
+        if devices:
+            for device in devices:
+                layout.addWidget(self.create_device_card(device))
+            layout.addStretch()
+        else:
+            placeholder = QFrame()
+            placeholder.setObjectName("dialogEmpty")
+            placeholder_layout = QVBoxLayout(placeholder)
+            placeholder_layout.setContentsMargins(20, 38, 20, 38)
+            icon = QLabel("⌁")
+            icon.setObjectName("networkIcon")
+            icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            message = QLabel("Aún no hay otros equipos EzShare")
+            message.setObjectName("emptyTitle")
+            message.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            detail = QLabel("Abre EzShare en otro equipo de la misma red para comprobar el descubrimiento local.")
+            detail.setObjectName("emptyText")
+            detail.setWordWrap(True)
+            detail.setAlignment(Qt.AlignmentFlag.AlignCenter)
+            placeholder_layout.addWidget(icon)
+            placeholder_layout.addWidget(message)
+            placeholder_layout.addWidget(detail)
+            layout.addWidget(placeholder, 1)
         close = QPushButton("Cerrar")
         close.setObjectName("primaryButton")
         close.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -407,6 +472,10 @@ class EzShareWindow(QMainWindow):
         buttons.addWidget(close)
         layout.addLayout(buttons)
         dialog.exec()
+
+    def closeEvent(self, event):
+        self.discovery.stop()
+        super().closeEvent(event)
 
     def create_footer(self):
         footer = QLabel("EzShare beta  •  Transferencias privadas dentro de tu red local")
@@ -448,6 +517,10 @@ def apply_theme(app):
         QLabel#networkIcon { color: #16aee0; font-size: 34px; font-weight: 700; }
         QLabel#emptyTitle { color: #175a82; font-size: 15px; font-weight: 700; }
         QLabel#emptyText { color: #66829a; font-size: 12px; }
+        QFrame#deviceCard { background: rgba(255, 255, 255, 0.78); border: 1px solid #c7eaf5; border-radius: 13px; }
+        QLabel#deviceAvatar { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #ddfbff, stop: 1 #91e5f4); border: 1px solid #b3edf7; border-radius: 19px; color: #0a729b; font-size: 15px; font-weight: 800; }
+        QLabel#deviceCardName { color: #15577c; font-size: 14px; font-weight: 750; }
+        QLabel#deviceAddress { color: #6c899d; font-size: 11px; }
         QPushButton#primaryButton { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #48d7f4, stop: 0.45 #19b6e2, stop: 1 #078ac5); border: 1px solid #057fb6; border-radius: 11px; color: white; font-weight: 700; padding: 11px 18px; }
         QPushButton#primaryButton:hover { background: qlineargradient(x1: 0, y1: 0, x2: 0, y2: 1, stop: 0 #6ae7fa, stop: 1 #0e9ed5); }
         QFrame#transfersCard { background: rgba(255, 255, 255, 0.76); border: 1px solid #cbe9f5; border-radius: 16px; }
